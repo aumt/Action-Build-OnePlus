@@ -1510,7 +1510,7 @@ jobs:
           cd ./AnyKernel3
           zip -r "../release_assets/${AK3_NAME}.zip" ./*
           cd ..
-          echo "ak3_artifact=${AK3_NAME}" >> $GITHUB_OUTPUT
+          echo "ak3_artifact=${AK3_NAME}_Release" >> $GITHUB_OUTPUT
           echo "ksuver=${{ env.KSUVER }}" >> $GITHUB_OUTPUT
           echo "file_base=${{ steps.extract_info.outputs.value }}" >> $GITHUB_OUTPUT
           echo "ckernel_version=${{ env.CKERNEL_VERSION }}" >> $GITHUB_OUTPUT
