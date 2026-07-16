@@ -189,6 +189,13 @@ jobs:
       CCACHE_NOHARDLINK: "true"
       CCACHE_IS_KERNEL_COMPILING: "true"
       CCACHE_MAXSIZE: 5G
+    outputs:
+      ak3_artifact: ${{ steps.release_prep.outputs.ak3_artifact }}
+      ksuver: ${{ steps.release_prep.outputs.ksuver }}
+      file_base: ${{ steps.release_prep.outputs.file_base }}
+      ckernel_version: ${{ steps.release_prep.outputs.ckernel_version }}
+      kernel_version: ${{ steps.release_prep.outputs.kernel_version }}
+      kandroid_version: ${{ steps.release_prep.outputs.kandroid_version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -1495,6 +1502,27 @@ jobs:
           name: AnyKernel3_ReSukiSU_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.value }}
           path: ./AnyKernel3/*
 
+      - name: Prepare Release Assets
+        id: release_prep
+        run: |
+          AK3_NAME="AnyKernel3_ReSukiSU_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.value }}"
+          mkdir -p release_assets
+          cd ./AnyKernel3
+          zip -r "../release_assets/${AK3_NAME}.zip" ./*
+          cd ..
+          echo "ak3_artifact=${AK3_NAME}" >> $GITHUB_OUTPUT
+          echo "ksuver=${{ env.KSUVER }}" >> $GITHUB_OUTPUT
+          echo "file_base=${{ steps.extract_info.outputs.value }}" >> $GITHUB_OUTPUT
+          echo "ckernel_version=${{ env.CKERNEL_VERSION }}" >> $GITHUB_OUTPUT
+          echo "kernel_version=${{ env.KERNEL_VERSION }}" >> $GITHUB_OUTPUT
+          echo "kandroid_version=${{ env.KANDROID_VERSION }}" >> $GITHUB_OUTPUT
+
+      - name: Upload Release ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.release_prep.outputs.ak3_artifact }}
+          path: ./release_assets/*
+
       - name: Extract and Process ZRAM Module
         if: startsWith(github.event.inputs.ZRAM, '1/')
         id: zram_find
@@ -1594,3 +1622,69 @@ jobs:
 
       - name: Post-build Disk Check
         run: df -h
+
+  release:
+    needs: build
+    if: success()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Release ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.ak3_artifact }}
+          path: ./release_assets
+          skip-decompress: true
+
+      - name: Create Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TIME="$(TZ='Asia/Shanghai' date +'%y%m%d%H%M%S')"
+          TIME_FORM="$(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M:%S')"
+
+          cat << EOF > release_notes.md
+          ### 📱 ReSukiSU 内核 | 构建信息
+          - 设备配置: \`${{ github.event.inputs.FILE }}\`
+          - 显示名称: ${{ needs.build.outputs.file_base }}
+          - 内核版本: ${{ needs.build.outputs.ckernel_version }}
+          - KMI: ${{ needs.build.outputs.kandroid_version }}-${{ needs.build.outputs.kernel_version }}
+          - KSU版本: ${{ needs.build.outputs.ksuver }}
+          - SUSFS: ${{ github.event.inputs.SUSFS_META != '-1' && '✅ 开启' || '❌ 关闭' }}
+          - SUSFS_DEV: ${{ github.event.inputs.SUSFS_DEV == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - KPM: \`${{ github.event.inputs.KPM }}\`
+          - LSM_BBG: ${{ github.event.inputs.LSM_BBG == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - ZRAM: \`${{ github.event.inputs.ZRAM }}\`
+          - CCM (BBR+ECN): ${{ github.event.inputs.CCM == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - NETFILTER: ${{ github.event.inputs.NETFILTER == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - SCHED_HMBIRD: ${{ github.event.inputs.SCHED_HMBIRD == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - UNICODE_BYPASS: ${{ github.event.inputs.UNICODE_BYPASS == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - Droidspaces: ${{ github.event.inputs.DROID_SPACES == 'extend' && '🔧 Extend' || github.event.inputs.DROID_SPACES == 'standard' && '📦 Standard' || '❌ 关闭' }}
+          - Re-Kernel: ${{ github.event.inputs.RE_KERNEL == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - LZ4_UPDATE: ${{ github.event.inputs.LZ4_UPDATE == 'true' && '✅ 开启' || '❌ 关闭' }}
+          - FAST_BUILD: ${{ github.event.inputs.FAST_BUILD == 'true' && '⚡ 极速构建' || '🐢 标准构建' }}
+          - 编译时间: ${TIME_FORM}
+          - 构建日志: [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+          ### ⏫️ 更新内容
+          - 更新 ReSukiSU 至最新版本 (${{ needs.build.outputs.ksuver }})
+          - 更新 SUSFS 至最新版本
+          ${{ github.event.inputs.DROID_SPACES != 'false' && '- 启用 Droidspaces 容器支持 (含 eBPF/daé)' || '' }}
+
+          ### 📋 安装方法
+          1. 若你的手机已经安装了第三方 Recovery（如 TWRP），可下载 AnyKernel 刷机包后进入 Recovery 模式刷入后重启设备
+          2. 若你的手机之前已有 root 权限，可在手机上安装 [HorizonKernelFlasher](https://github.com/libxzr/HorizonKernelFlasher/releases)，在 HorizonKernelFlasher 中刷入 AnyKernel 刷机包并重启
+          3. 若你之前已刷入 ReSukiSU 内核，且管理器已更新至最新版本，可在管理器中直接刷入 AnyKernel 刷机包并重启
+
+          ### 🔗 管理器下载
+          - ReSukiSU 管理器: [ReSukiSU](https://github.com/ReSukiSU/ReSukiSU/releases)
+
+          #### ※※※ 刷写内核有风险，为防止出现意外导致手机变砖，在刷入内核前请务必用 [KernelFlasher](https://github.com/capntrips/KernelFlasher) 等软件备份 boot 等关键启动分区! ※※※
+          EOF
+
+          gh release create "${TIME}" \
+            --repo "${{ github.repository }}" \
+            --title "ReSukiSU-${{ needs.build.outputs.ksuver }}_${{ needs.build.outputs.file_base }}(${{ needs.build.outputs.ckernel_version }})" \
+            --notes-file release_notes.md \
+            release_assets/*.zip
